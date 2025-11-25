@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tool Chia Văn Bản Thông Minh (4800 ký tự)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f3f4f6; }
+        .chunk-card { transition: all 0.2s; }
+        .chunk-card:hover { transform: translateY(-2px); box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06); }
+    </style>
+</head>
+<body class="p-6 md:p-10">
+
+    <div class="max-w-4xl mx-auto bg-white rounded-xl shadow-lg p-8">
+        <h1 class="text-3xl font-bold text-gray-800 mb-2">Tool Chia Văn Bản Thông Minh</h1>
+        <p class="text-gray-500 mb-6">Tự động chia nhỏ văn bản thành các phần ~4800 ký tự (không tính dấu cách), đảm bảo nguyên vẹn câu.</p>
+
+        <div class="space-y-4 mb-8 border-b pb-8 border-gray-200">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Tải file TXT lên:</label>
+                <input type="file" id="fileInput" accept=".txt" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
+            </div>
+            
+            <div class="text-center text-gray-400 text-sm">- Hoặc -</div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Dán văn bản vào đây:</label>
+                <textarea id="textInput" rows="6" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none" placeholder="Dán nội dung văn bản dài vào đây..."></textarea>
+            </div>
+
+            <div class="flex items-center gap-4 bg-blue-50 p-4 rounded-lg">
+                <div>
+                    <label class="block text-sm font-medium text-blue-800">Giới hạn ký tự (không tính dấu cách):</label>
+                    <input type="number" id="limitInput" value="4800" class="mt-1 w-32 p-2 border border-blue-300 rounded focus:outline-none focus:border-blue-500">
+                </div>
+                <div class="flex-1 text-sm text-blue-600 italic">
+                    Logic: Sẽ cộng dồn các câu. Nếu câu tiếp theo làm tổng vượt quá giới hạn này, nó sẽ ngắt ở câu trước đó để đảm bảo không bị lố quá nhiều.
+                </div>
+            </div>
+
+            <button onclick="processText()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded-lg transition duration-200 shadow-md flex justify-center items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 5a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 10a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM3 15a1 1 0 011-1h6a1 1 0 110 2H4a1 1 0 01-1-1z" clip-rule="evenodd" /></svg>
+                Phân Tách Văn Bản
+            </button>
+        </div>
+
+        <div id="resultSection" class="hidden">
+            <h2 class="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
+                Kết Quả: <span id="partCount" class="bg-green-100 text-green-800 text-sm font-medium px-2.5 py-0.5 rounded">0 phần</span>
+                <span class="text-sm font-normal text-gray-500 ml-auto" id="totalStats"></span>
+            </h2>
+            <div id="outputContainer" class="space-y-6">
+                </div>
+        </div>
+    </div>
+
+    <script>
+        // Xử lý đọc file TXT
+        document.getElementById('fileInput').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                document.getElementById('textInput').value = e.target.result;
+            };
+            reader.readAsText(file);
+        });
+
+        function countCharsNoSpace(str) {
+            // Xoá tất cả khoảng trắng, xuống dòng, tab để đếm
+            return str.replace(/\s/g, '').length;
+        }
+
+        function processText() {
+            const text = document.getElementById('textInput').value;
+            const limit = parseInt(document.getElementById('limitInput').value) || 4800;
+            
+            if (!text.trim()) {
+                alert("Vui lòng nhập văn bản hoặc tải file!");
+                return;
+            }
+
+            // 1. Tách văn bản thành mảng các câu
+            // Regex này tìm dấu chấm, chấm than, chấm hỏi theo sau là khoảng trắng hoặc xuống dòng
+            // Hoặc đơn giản là xuống dòng.
+            // Lưu ý: Giữ lại cả dấu câu.
+            // match(/[^.!?\n]+[.!?\n]*/g) : Lấy đoạn văn bản đến khi gặp dấu câu hoặc xuống dòng
+            const rawSentences = text.match(/[^.!?\n]+([.!?\n]+|$)/g) || [text];
+
+            let chunks = [];
+            let currentChunk = "";
+            let currentLenNoSpace = 0;
+
+            // 2. Thuật toán gộp câu (Greedy approach with look-back constraint)
+            for (let i = 0; i < rawSentences.length; i++) {
+                let sentence = rawSentences[i];
+                let sentenceLen = countCharsNoSpace(sentence);
+
+                // Nếu câu này quá dài (lớn hơn cả limit) => Buộc phải để riêng nó 1 phần (hoặc cắt, nhưng yêu cầu là giữ trọn câu)
+                if (sentenceLen > limit) {
+                    // Nếu chunk hiện tại đang có dữ liệu, đẩy chunk hiện tại đi trước
+                    if (currentChunk.length > 0) {
+                        chunks.push(currentChunk);
+                        currentChunk = "";
+                        currentLenNoSpace = 0;
+                    }
+                    // Đẩy câu dài này thành 1 chunk riêng
+                    chunks.push(sentence);
+                    continue;
+                }
+
+                // Kiểm tra: Nếu thêm câu này vào có bị lố limit không?
+                if (currentLenNoSpace + sentenceLen > limit) {
+                    // Đã lố => Chốt phần hiện tại (lấy câu trước đó làm điểm dừng)
+                    if (currentChunk.length > 0) {
+                        chunks.push(currentChunk);
+                    }
+                    
+                    // Bắt đầu phần mới với câu hiện tại
+                    currentChunk = sentence;
+                    currentLenNoSpace = sentenceLen;
+                } else {
+                    // Chưa lố => Cộng dồn vào
+                    currentChunk += sentence;
+                    currentLenNoSpace += sentenceLen;
+                }
+            }
+
+            // Đẩy phần cuối cùng nếu còn sót
+            if (currentChunk.length > 0) {
+                chunks.push(currentChunk);
+            }
+
+            renderOutput(chunks);
+        }
+
+        function renderOutput(chunks) {
+            const container = document.getElementById('outputContainer');
+            const resultSection = document.getElementById('resultSection');
+            const partCountLabel = document.getElementById('partCount');
+            
+            container.innerHTML = '';
+            resultSection.classList.remove('hidden');
+            partCountLabel.innerText = `${chunks.length} phần`;
+
+            let totalCharsNoSpace = 0;
+
+            chunks.forEach((chunk, index) => {
+                const lenNoSpace = countCharsNoSpace(chunk);
+                totalCharsNoSpace += lenNoSpace;
+                const lenTotal = chunk.length;
+
+                const div = document.createElement('div');
+                div.className = 'chunk-card bg-gray-50 border border-gray-200 rounded-lg p-5';
+                div.innerHTML = `
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="font-bold text-blue-700 bg-blue-100 px-3 py-1 rounded text-sm">Phần ${index + 1}</span>
+                        <div class="text-xs text-gray-500">
+                            Không tính dấu cách: <span class="font-bold text-gray-800">${lenNoSpace}</span> / 
+                            Tổng: ${lenTotal} ký tự
+                        </div>
+                    </div>
+                    <div class="relative">
+                        <textarea readonly id="area-${index}" class="w-full h-32 p-2 text-sm text-gray-700 border rounded bg-white focus:outline-none resize-y">${chunk}</textarea>
+                        <button onclick="copyToClipboard('area-${index}', this)" class="absolute top-2 right-2 bg-gray-800 hover:bg-gray-900 text-white text-xs font-bold py-1 px-3 rounded opacity-80 hover:opacity-100 transition">
+                            Copy
+                        </button>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+
+            document.getElementById('totalStats').innerText = `(Tổng gốc: ${totalCharsNoSpace} ký tự không dấu cách)`;
+        }
+
+        function copyToClipboard(elementId, btn) {
+            const copyText = document.getElementById(elementId);
+            copyText.select();
+            copyText.setSelectionRange(0, 99999); 
+            navigator.clipboard.writeText(copyText.value).then(() => {
+                const originalText = btn.innerText;
+                btn.innerText = "Đã Copy!";
+                btn.classList.add("bg-green-600");
+                setTimeout(() => {
+                    btn.innerText = originalText;
+                    btn.classList.remove("bg-green-600");
+                }, 2000);
+            });
+        }
+    </script>
+</body>
+</html>
