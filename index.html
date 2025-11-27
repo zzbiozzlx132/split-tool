@@ -47,16 +47,30 @@
         </div>
 
         <div id="resultSection" class="hidden">
-            <h2 class="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
-                Kết Quả: <span id="partCount" class="bg-green-100 text-green-800 text-sm font-medium px-2.5 py-0.5 rounded">0 phần</span>
-                <span class="text-sm font-normal text-gray-500 ml-auto" id="totalStats"></span>
-            </h2>
-            <div id="outputContainer" class="space-y-6">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+                <div>
+                    <h2 class="text-xl font-bold text-gray-800 flex items-center gap-2">
+                        Kết Quả: <span id="partCount" class="bg-green-100 text-green-800 text-sm font-medium px-2.5 py-0.5 rounded">0 phần</span>
+                    </h2>
+                    <span class="text-sm font-normal text-gray-500" id="totalStats"></span>
                 </div>
+                
+                <button onclick="copyAll(this)" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg shadow transition duration-200 flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                    </svg>
+                    Copy Tổng (Đã Format)
+                </button>
+            </div>
+
+            <div id="outputContainer" class="space-y-6">
+            </div>
         </div>
     </div>
 
     <script>
+        let globalChunks = []; // Biến toàn cục để lưu trữ các phần đã tách
+
         // Xử lý đọc file TXT
         document.getElementById('fileInput').addEventListener('change', function(e) {
             const file = e.target.files[0];
@@ -84,56 +98,46 @@
             }
 
             // 1. Tách văn bản thành mảng các câu
-            // Regex này tìm dấu chấm, chấm than, chấm hỏi theo sau là khoảng trắng hoặc xuống dòng
-            // Hoặc đơn giản là xuống dòng.
-            // Lưu ý: Giữ lại cả dấu câu.
-            // match(/[^.!?\n]+[.!?\n]*/g) : Lấy đoạn văn bản đến khi gặp dấu câu hoặc xuống dòng
             const rawSentences = text.match(/[^.!?\n]+([.!?\n]+|$)/g) || [text];
 
             let chunks = [];
             let currentChunk = "";
             let currentLenNoSpace = 0;
 
-            // 2. Thuật toán gộp câu (Greedy approach with look-back constraint)
+            // 2. Thuật toán gộp câu
             for (let i = 0; i < rawSentences.length; i++) {
                 let sentence = rawSentences[i];
                 let sentenceLen = countCharsNoSpace(sentence);
 
-                // Nếu câu này quá dài (lớn hơn cả limit) => Buộc phải để riêng nó 1 phần (hoặc cắt, nhưng yêu cầu là giữ trọn câu)
+                // Nếu câu này quá dài (lớn hơn cả limit) => Buộc phải để riêng nó 1 phần
                 if (sentenceLen > limit) {
-                    // Nếu chunk hiện tại đang có dữ liệu, đẩy chunk hiện tại đi trước
                     if (currentChunk.length > 0) {
                         chunks.push(currentChunk);
                         currentChunk = "";
                         currentLenNoSpace = 0;
                     }
-                    // Đẩy câu dài này thành 1 chunk riêng
                     chunks.push(sentence);
                     continue;
                 }
 
                 // Kiểm tra: Nếu thêm câu này vào có bị lố limit không?
                 if (currentLenNoSpace + sentenceLen > limit) {
-                    // Đã lố => Chốt phần hiện tại (lấy câu trước đó làm điểm dừng)
                     if (currentChunk.length > 0) {
                         chunks.push(currentChunk);
                     }
-                    
-                    // Bắt đầu phần mới với câu hiện tại
                     currentChunk = sentence;
                     currentLenNoSpace = sentenceLen;
                 } else {
-                    // Chưa lố => Cộng dồn vào
                     currentChunk += sentence;
                     currentLenNoSpace += sentenceLen;
                 }
             }
 
-            // Đẩy phần cuối cùng nếu còn sót
             if (currentChunk.length > 0) {
                 chunks.push(currentChunk);
             }
 
+            globalChunks = chunks; // Lưu vào biến toàn cục để dùng cho nút Copy Tổng
             renderOutput(chunks);
         }
 
@@ -188,6 +192,37 @@
                     btn.innerText = originalText;
                     btn.classList.remove("bg-green-600");
                 }, 2000);
+            });
+        }
+
+        function copyAll(btn) {
+            if (!globalChunks || globalChunks.length === 0) return;
+
+            // Format theo yêu cầu: Phần 1 \n Text \n\n Phần 2 ...
+            let fullFormattedText = "";
+            globalChunks.forEach((chunk, index) => {
+                fullFormattedText += `Phần ${index + 1}\n${chunk}\n\n`;
+            });
+
+            navigator.clipboard.writeText(fullFormattedText).then(() => {
+                const originalHTML = btn.innerHTML;
+                btn.innerHTML = `
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
+                    </svg>
+                    Đã Copy Tổng!
+                `;
+                btn.classList.remove("bg-indigo-600", "hover:bg-indigo-700");
+                btn.classList.add("bg-green-600", "hover:bg-green-700");
+
+                setTimeout(() => {
+                    btn.innerHTML = originalHTML;
+                    btn.classList.remove("bg-green-600", "hover:bg-green-700");
+                    btn.classList.add("bg-indigo-600", "hover:bg-indigo-700");
+                }, 2000);
+            }).catch(err => {
+                console.error("Lỗi copy: ", err);
+                alert("Không thể copy. Vui lòng kiểm tra quyền truy cập clipboard.");
             });
         }
     </script>
